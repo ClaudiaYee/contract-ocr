@@ -1,3 +1,7 @@
+## 云端平台版（feature/cloud-platform）
+
+`cloud/` 是按《合同助手演示》实现的多账号平台：上传识别、合同检索、AI 生成 SOW（Qwen2.5-7B-Instruct + 脱敏条款检索）、项目池、用户与角色。运行、接模型、本地整理条款和部署见 [cloud/README.md](cloud/README.md)。桌面版代码保持不变，平台复用其中的 OCR 和关键词规则。
+
 ## v2.15.0 编辑弹窗、上传者ID、单一上传口、精简页面
 - **上传识别**：只保留一个「合同上传口」（全文分析），移除安永模板类上传口；以前按安永模板上传的合同仍按原口径显示和分析。原「合同列表」改名为「我的合同」，放在上传识别页下方（筛选、导出 / 导入 Excel、下载示例合同、合并到云盘总表、清空），侧栏不再单独显示。
 - **编辑弹窗**：侧栏移除「合同整理与标签管理」。上传结果卡片、我的合同、合同检索、合同详情里的「编辑」都打开同一个弹窗，原整理页的行业、区域、EIC/PIC/FIC、服务范围、交付成果、Tag 分类等都在其中；原「编辑合同信息」的甲方、乙方、签约时间、服务目的并入同一次保存。合同信息去除金额和企业规模（保存时原金额不变）；「关键词」可回车添加自定义关键词，「从全文提取」时保留自定义关键词；「系统」改为可自定义添加的标签。
@@ -198,7 +202,7 @@ SOC家族边界参考 [AICPA SOC 1说明](https://www.aicpa-cima.com/topic/audit
 
 ## 开发验证与构建
 
-Python 3.11+ 开发环境可安装 requirements-native.txt，再运行 `python native/desktop.py`。Windows安装包由 `.github/workflows/windows-desktop.yml` 在Actions构建并发布至desktop-latest。Linux开发验证使用操作系统网络过滤器禁止OCR进程联网；Windows运行不依赖该Linux组件。
+Python 3.11+ 开发环境可安装 requirements-native.txt，再运行 `python native/desktop.py`。Windows安装包用本地 `打包.bat`（tools/build_windows.ps1）构建。Linux开发验证使用操作系统网络过滤器禁止OCR进程联网；Windows运行不依赖该Linux组件。
 
 应用保留原有浏览器离线资源作备用。测试耗时不是用户Windows电脑的性能承诺；Windows包仍需在目标电脑核对启动、路径权限和实际识别效果。
 

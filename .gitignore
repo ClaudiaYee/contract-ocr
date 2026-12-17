@@ -10,3 +10,7 @@ models/
 .venv-models/
 version_info.txt
 packaged-validation.json
+cloud/data/
+cloud/platform.env
+clauses*.jsonl
+clauses*_预览.txt

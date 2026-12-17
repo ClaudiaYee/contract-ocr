@@ -1,4 +1,4 @@
-﻿# 本地打包 ContractOCR.exe（与 .github/workflows/windows-desktop.yml 的步骤一致）
+﻿# 本地打包 ContractOCR.exe
 # 用法：在项目根目录双击「打包.bat」，或在 PowerShell 中运行：
 #   powershell -ExecutionPolicy Bypass -File tools\build_windows.ps1
 # 可选参数：
