@@ -13,7 +13,7 @@ import rag
 PARTY_B = '示例咨询服务有限公司'
 GENERAL = '保密、知识产权、责任限制、付款与争议解决等，使用统一标准文本（不由 AI 改写）。'
 KNOWN_SYSTEMS = re.compile(r'SAP(?:\s*S/4HANA)?|Oracle(?:\s*EBS)?|用友|金蝶|ERP|TMS|WMS|HIS|CRM|MES')
-SEGMENT = re.compile(r'[\s及和与或、，,；;。：:（）()“”"]|执行|针对|对|包括|覆盖|使用|之间')
+SEGMENT = re.compile(r'[\s及和与或、，,；;。：:（）()“”"【】的]|执行|针对|对|包括|覆盖|使用|之间')
 NOT_SYSTEM = re.compile(r'^(?:信息|涉及|哪些|相关|业务|财务|该|本|上述|内部|计算机|管理|第三方|云)?(?:系统|平台)$|一般控制|【')
 
 
@@ -87,7 +87,8 @@ def template_body(d):
             SECTIONS[4]: [tbc('验收口径') if not accept or accept == '暂不确定' else accept.rstrip('。') + '。']}
 
 
-PROMPT = '''你是会计师事务所的合同起草助手，为“{svc}”服务起草工作说明书（SOW）的正文。
+SYSTEM = '你是会计师事务所的合同起草助手，只用中文回答，严格按要求的格式输出。'
+PROMPT = '''为“{svc}”服务起草工作说明书（SOW）的正文。
 已确认的信息：
 - 委托方：{company}
 - 服务类型：{svc}
@@ -95,15 +96,22 @@ PROMPT = '''你是会计师事务所的合同起草助手，为“{svc}”服务
 - 交付成果：{deliv}
 - 验收口径：{accept}
 
-下面是同类合同中已脱敏的条款，只作写法参考（【机构】【金额】【日期】等是脱敏占位）：
+同类合同中已脱敏的条款（【机构】【金额】【日期】等是脱敏占位），作写法参考：
 {clauses}
 
 要求：
-1. 只输出以下五个小节，每节用“## 小节标题”开头，标题照抄：{sections}。
-2. 已确认的信息必须原样使用；没有确认的数字、期间、样本量、阈值、人名一律写成“【待确认】+说明”，不要编造。
+1. 只输出以下小节，每节用“## 小节标题”开头，标题照抄：{sections}。
+2. 已确认的信息必须原样使用；可以结合同类服务的常见做法补充完善范围、程序和指标，但没有确认的数字、期间、样本量、阈值、人名一律写成“【待确认】+说明”。
 3. 不要写付款、保密、知识产权、违约、争议解决等通用条款。
 4. 不要提到参考条款或来源合同，不要输出【机构】【金额】【日期】等占位。
 5. 每节 1–4 段，简洁、可直接放进合同。'''
+
+
+def build_prompt(d, clauses, sections=SECTIONS):
+    """推理和训练共用同一个提示格式，微调后的模型才能对得上。"""
+    return PROMPT.format(svc=d.get('svc', ''), company=d.get('company', ''), systems='、'.join(d.get('sys') or []) or '未确认',
+                         deliv=d.get('deliv') or '未确认', accept=d.get('accept') or '未确认', sections='、'.join(sections),
+                         clauses='\n\n'.join(f"[{c['category']}] {c['text']}" for c in clauses) or '（检索库中暂无同类条款）')
 
 
 def parse_sections(text):
@@ -129,13 +137,10 @@ def other_draft(store, d):
     body, model = template_body(d), ''
     if llm.available():
         clauses = similar(store, d.get('svc', ''), ' '.join(d.get('sys') or []))
-        prompt = PROMPT.format(svc=d.get('svc', ''), company=d.get('company', ''), systems='、'.join(d.get('sys') or []) or '未确认',
-                               deliv=d.get('deliv') or '未确认', accept=d.get('accept') or '未确认', sections='、'.join(SECTIONS),
-                               clauses='\n\n'.join(f"[{c['category']}] {c['text']}" for c in clauses) or '（检索库中暂无同类条款）')
-        sections = parse_sections(llm.chat([{'role': 'system', 'content': '你只用中文回答，严格按要求的格式输出。'},
-                                            {'role': 'user', 'content': prompt}]))
-        if all(sections.get(s) for s in SECTIONS):
-            body, model = sections, llm.label()
+        sections = parse_sections(llm.chat([{'role': 'system', 'content': SYSTEM},
+                                            {'role': 'user', 'content': build_prompt(d, clauses)}]))
+        if sum(1 for s in SECTIONS if sections.get(s)) >= 3:  # 模型缺的小节用模板补
+            body, model = {s: sections.get(s) or body[s] for s in SECTIONS}, llm.label()
     blocks = [{'h': '工作说明书（SOW）'}, {'p': f"委托方：{d.get('company', '')}"}, {'p': f'受托方：{PARTY_B}'}]
     for title in SECTIONS:
         blocks.append({'h': title})

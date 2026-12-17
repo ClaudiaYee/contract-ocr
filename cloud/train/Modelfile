@@ -1,0 +1,8 @@
+# Ollama：在原版 qwen2.5:7b-instruct 上叠加微调后的适配器
+#   1) python llama.cpp\convert_lora_to_gguf.py lora-sow --base models\Qwen2.5-7B-Instruct --outfile sow-lora.gguf
+#   2) ollama create contract-sow -f cloud\train\Modelfile
+#   3) 平台设 LLM_MODEL=contract-sow
+FROM qwen2.5:7b-instruct
+ADAPTER ../../sow-lora.gguf
+PARAMETER temperature 0.2
+PARAMETER num_ctx 8192

@@ -1,6 +1,6 @@
 # 合同平台（云端版）
 
-对应《合同助手演示》的五个页面：上传识别、合同检索、AI 生成 SOW、项目池、用户与角色。识别和关键词沿用桌面版（`native/` 的 PP-OCR、`js/` 的规则），新增多账号、权限、审计，以及接入开源大模型的 SOW 起草。
+对应《合同助手演示》的五个页面：上传识别、合同检索、AI 生成 SOW、项目池、用户与角色。识别和关键词沿用桌面版（`native/` 的 PP-OCR、`js/` 的规则），新增多账号、权限、审计，以及接入开源大模型（可用本所合同在本地微调）的 SOW 起草。
 
 ## 1. 本地运行
 
@@ -46,29 +46,87 @@ python cloud\server.py --demo
 - 右上角会显示「大模型 qwen2.5:7b-instruct」。
 - 不设 `LLM_BASE_URL` 时，「其他服务合同」的 SOW 按模板起草。SOC 约定书本来就是固定模板，用不用大模型都一样。
 
-## 3. 本地“投喂”合同：检索增强，不训练模型
+## 3. 本地“投喂”合同：训练模型 + 检索参考
 
-模型权重不改动，合同也不进模型。平台把合同切成**脱敏后的业务条款**放进检索库；起草 SOW 时，先找出同类合同的相似条款，再交给模型参考写法。这样做有三个好处：
+两部分配合使用：
 
-- 新合同上传后，相关条款马上可以参考。
-- 删除合同时，它的条款随之删除。
-- 云上的模型里不带任何合同内容。
+- **训练（LoRA 微调）：** 用历史合同教模型本所 SOW 的写法。给它一个简短需求，就能写出完整的服务范围、测试指标、交付和验收，也能在参考条款之外延伸补充。
+- **检索：** 起草时把同类合同的相似条款一起给模型参考。新合同上传后马上生效，删除合同后它的条款随之删除。
 
-平台上传的合同会自动进检索库。已有的历史合同在本地整理好再导入：
+训练和检索都只使用**脱敏后的条款**：
+
+- 公司名及其简称、引号里的产品名、人名、金额、日期、电话、邮箱、证件号、地址都会被替换。在训练数据里，金额、日期等写成【待确认】，模型因此会学会把不确定的内容标出来。
+- 只用服务范围、测试指标、交付成果、验收、期间、子服务机构这几类条款。付款、保密等通用条款不进训练，也不进检索库。
+
+### 3.1 准备训练数据（任何电脑，不联网）
+
+```powershell
+python cloud\train\build_dataset.py D:\历史合同 --out train_data --service "ITGC 测试"
+```
+
+- 每份合同生成一条“需求 → SOW 正文”样本，格式和平台起草时完全一样。
+- 约 10% 的合同留作验证集，用来检查模型有没有只背答案。
+- 请先逐条看 `train_data\预览.txt`，确认脱敏干净再训练。
+- 建议每种服务类型准备 50 份以上合同。不同服务类型可以分批生成后合并（把 train.jsonl 拼在一起）。
+
+### 3.2 训练（需要 NVIDIA 显卡）
+
+| 底座模型 | 显存 | 说明 |
+|---|---|---|
+| Qwen2.5-7B-Instruct | 12GB 以上（如 RTX 3060 12G / 4070 Ti / 4090） | 推荐 |
+| Qwen2.5-3B-Instruct | 8GB | 显卡较小时用 |
+
+```powershell
+pip install torch --index-url https://download.pytorch.org/whl/cu121
+pip install -r cloud\train\requirements-train.txt
+pip install modelscope
+modelscope download --model Qwen/Qwen2.5-7B-Instruct --local_dir models\Qwen2.5-7B-Instruct
+python cloud\train\finetune_lora.py --base models\Qwen2.5-7B-Instruct --data train_data --out lora-sow
+```
+
+- **安装：** 第一行是 CUDA 版 PyTorch，按显卡驱动选版本。模型从魔搭社区下载，约 15GB。
+- **训练过程：** 训练时强制离线，只读本地文件，不上传任何内容。只训练约 0.5% 的参数（QLoRA）。
+- **时间：** 几百份合同在一张 4090 上大约几十分钟到一两个小时。
+- **结果：** 输出 `lora-sow\`，是一个几十 MB 的“适配器”，叠加在原版模型上使用。`训练信息.json` 里记录样本数和验证损失。
+
+看效果：同一个需求分别用原版模型和训练后的模型各跑一次，对比输出。
+
+```powershell
+python cloud\train\try_sow.py --base models\Qwen2.5-7B-Instruct --svc "ITGC 测试" --sys SAP
+python cloud\train\try_sow.py --base models\Qwen2.5-7B-Instruct --adapter lora-sow --svc "ITGC 测试" --sys SAP
+```
+
+### 3.3 让平台用上训练后的模型
+
+本地用 Ollama：
+
+```powershell
+git clone https://github.com/ggml-org/llama.cpp
+pip install -r llama.cpp\requirements.txt
+python llama.cpp\convert_lora_to_gguf.py lora-sow --base models\Qwen2.5-7B-Instruct --outfile sow-lora.gguf
+ollama create contract-sow -f cloud\train\Modelfile
+$env:LLM_MODEL = "contract-sow"
+```
+
+云上用 vLLM：
+
+```bash
+vllm serve Qwen/Qwen2.5-7B-Instruct --enable-lora --lora-modules contract-sow=/models/lora-sow
+```
+
+然后设 `LLM_MODEL=contract-sow`。
+
+注意：适配器是从合同里学出来的。虽然训练数据已经脱敏，把它部署上云之前仍应纳入公司审批。
+
+### 3.4 只补检索库，不训练
+
+平台上传的合同会自动进检索库。历史合同也可以只整理成检索条款：
 
 ```powershell
 python cloud\ingest_local.py D:\历史合同 --out clauses.jsonl --service "ITGC 测试"
 ```
 
-1. 这个脚本只在本机运行，只写本地文件，不联网。
-2. 它同时生成 `clauses_预览.txt`。请逐条检查，确认没有残留的客户名称、人名、金额。
-3. 检查通过后，以角色管理员身份登录，在「用户与角色 → SOW 检索库」导入 `clauses.jsonl`。
-
-**脱敏规则：**
-
-- 替换成占位：公司名及其简称、引号里的产品名、人名、金额、日期、电话、邮箱、证件号、地址，分别换成【机构】【产品】【金额】等。
-- 只收录这几类条款：服务范围、测试指标、交付成果、验收、期间、子服务机构。
-- 付款、保密、知识产权等通用条款不收录。
+检查生成的 `clauses_预览.txt` 后，在「用户与角色 → SOW 检索库」导入。
 
 ## 4. 上云（部署目标确定后再执行）
 
@@ -102,9 +160,10 @@ cloud/sow.py           SOW 模板与大模型起草、导出 Word
 cloud/llm.py           大模型接口（OpenAI 兼容）
 cloud/analyze.cjs      调用 js/ 规则提取标题、甲乙方、关键词
 cloud/docs_text.py     PDF/图片 OCR，Word/TXT 读文字
-cloud/ingest_local.py  本地整理脱敏条款
+cloud/ingest_local.py  本地整理脱敏条款（检索库）
+cloud/train/           本地微调：build_dataset.py、finetune_lora.py、try_sow.py、Modelfile
 cloud/demo_data.py     --demo 示例数据（虚构公司）
 cloud/web/             页面
 ```
 
-测试：`python -m pytest tests/test_cloud.py`、`node tests/cloud_pages.cjs`。
+测试：`python -m pytest tests/test_cloud.py tests/test_train_data.py`、`node tests/cloud_pages.cjs`。

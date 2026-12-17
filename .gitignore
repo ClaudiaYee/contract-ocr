@@ -14,3 +14,6 @@ cloud/data/
 cloud/platform.env
 clauses*.jsonl
 clauses*_预览.txt
+train_data/
+lora-sow/
+*.gguf
