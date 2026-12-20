@@ -37,6 +37,8 @@ WORKERS = max(1, int(os.environ.get('OCR_WORKERS', '2')))
 AUTH = os.environ.get('PLATFORM_AUTH', 'password')  # password | header（由前置的统一登录网关传 X-Remote-User）
 SECURE_COOKIE = os.environ.get('PLATFORM_SECURE_COOKIE') == '1'
 SPLIT = re.compile(r'[\s,，;；、]+')
+STATIC_TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+                '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon'}
 
 
 class ApiError(Exception):
@@ -286,9 +288,8 @@ class Handler(BaseHTTPRequestHandler):
         target = (WEB / (path.lstrip('/') or 'index.html')).resolve()
         if WEB.resolve() not in target.parents or not target.is_file():
             target = WEB / 'index.html'
-        kind = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
-        if kind.startswith('text/') or kind.endswith('javascript'):
-            kind += '; charset=utf-8'
+        # 不用系统登记的类型：Windows 常把 .js 登记成 text/plain，加上 nosniff 后浏览器会拒绝运行脚本
+        kind = STATIC_TYPES.get(target.suffix.lower()) or mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
         self.send(200, target.read_bytes(), kind)
 
 

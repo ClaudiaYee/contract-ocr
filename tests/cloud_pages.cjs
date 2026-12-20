@@ -9,6 +9,7 @@ const assert=require('assert'),path=require('path'),fs=require('fs'),os=require(
  const shot=n=>shots&&page.screenshot({path:path.join(shots,n+'.png')});
  const login=async email=>{await page.goto(origin);await page.fill('#email',email);await page.fill('#password','demo');await page.click('#loginForm button');await page.waitForSelector('#nav .nav-item')};
  try{
+  for(const[f,t]of[['/app.js','text/javascript'],['/style.css','text/css']])assert((await fetch(origin+f)).headers.get('content-type').startsWith(t),f);
   // 王五：小秘书，上传到 47201018
   await login('wangwu@example.com');
   assert.deepEqual(await page.$$eval('#nav .nav-item span',e=>e.map(x=>x.textContent)),['上传识别','合同检索','AI 生成 SOW']);
