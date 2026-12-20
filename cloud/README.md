@@ -67,7 +67,11 @@ python cloud\train\build_dataset.py D:\历史合同 --out train_data --service "
 - 每份合同生成一条“需求 → SOW 正文”样本，格式和平台起草时完全一样。
 - 约 10% 的合同留作验证集，用来检查模型有没有只背答案。
 - 请先逐条看 `train_data\预览.txt`，确认脱敏干净再训练。
-- 建议每种服务类型准备 50 份以上合同。不同服务类型可以分批生成后合并（把 train.jsonl 拼在一起）。
+- 建议每种服务类型准备 50 份以上合同。按服务类型分文件夹，第一个文件夹正常运行，后面的加 `--append` 追加到同一个 `train_data`：
+  ```powershell
+  python cloud\train\build_dataset.py D:\合同\SOC --out train_data --service "SOC 鉴证"
+  python cloud\train\build_dataset.py D:\合同\ITGC --out train_data --service "ITGC 测试" --append
+  ```
 
 ### 3.2 训练（需要 NVIDIA 显卡）
 
