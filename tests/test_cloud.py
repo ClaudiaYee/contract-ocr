@@ -120,6 +120,19 @@ class CloudTests(unittest.TestCase):
                                                   'std': ['ISAE 3000'], 'dates': ['2026-06-30'], 'lang': '中文', 'sub': '不涉及'})
         self.assertIn('基准日为 2026-06-30', json.dumps(blocks, ensure_ascii=False))
 
+    def test_export_training_uses_all_uploads_desensitized(self):
+        import demo_data
+        import server
+        demo_data.seed(self.store, server.index_contract)
+        out = os.path.join(self.tmp.name, 'train')
+        self.assertEqual(server.export_training(self.store, out), (4, 0))
+        dump = Path(out, 'train.jsonl').read_text(encoding='utf-8')
+        for secret in ['星河', '华澜', '远帆', '收单平台']:
+            self.assertNotIn(secret, dump)
+        # 删除合同后重新导出，不再包含
+        self.store.run('DELETE FROM contracts WHERE id=1')
+        self.assertEqual(server.export_training(self.store, out), (3, 0))
+
     def test_docx_export(self):
         self.assertEqual(sow.to_docx('工作说明书\n一、范围\n内容')[:2], b'PK')
 

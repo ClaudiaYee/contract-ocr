@@ -3,6 +3,7 @@
 本地运行：python cloud/server.py --demo          （示例数据，所有示例账号密码 demo）
 新建账号：python cloud/server.py create-user 邮箱 姓名 角色 密码
 导入本地准备好的脱敏条款：python cloud/server.py import-clauses clauses.jsonl
+导出平台全部合同的脱敏训练数据（定期重训用）：python cloud/server.py export-train train_data
 """
 import argparse
 import concurrent.futures
@@ -574,6 +575,21 @@ def import_clauses(store, lines):
     return n
 
 
+def export_training(store, out):
+    """把平台上所有已识别的合同（含他人上传的）整理成脱敏训练数据。每次全量重建：已删除的合同不会进入下一次训练。"""
+    sys.path.insert(0, str(HERE / 'train'))
+    import build_dataset
+    records = []
+    for c in store.contracts("status='done'"):
+        p = store.project(c['code']) or {}
+        service = p.get('service') or (c['keywords'] or ['合同服务'])[0]
+        records.append(build_dataset.contract_record(c['text'], {'partyA': c['party_a'], 'partyB': c['party_b'], 'company': p.get('company')}, service))
+    train, val = build_dataset.build(records)
+    build_dataset.write_dataset(out, train, val)
+    store.log(None, '导出训练数据', f'{len(records)} 份合同 → 训练 {len(train)} / 验证 {len(val)}')
+    return len(train), len(val)
+
+
 def api_clauses(h, q):
     uid = h.need('users')
     if h.command == 'GET':
@@ -622,7 +638,7 @@ def serve(port, demo):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('command', nargs='?', default='serve', choices=['serve', 'create-user', 'import-clauses'])
+    parser.add_argument('command', nargs='?', default='serve', choices=['serve', 'create-user', 'import-clauses', 'export-train'])
     parser.add_argument('args', nargs='*')
     parser.add_argument('--port', type=int, default=int(os.environ.get('PLATFORM_PORT', '8000')))
     parser.add_argument('--demo', action='store_true', help='写入示例账号、项目和合同（密码均为 demo）')
@@ -634,6 +650,8 @@ def main():
     if a.command == 'create-user':
         email, name, role, password = a.args
         print('已新建账号', store.add_user(email, name, role, password))
+    elif a.command == 'export-train':
+        export_training(store, a.args[0] if a.args else 'train_data')
     else:
         print('已导入条款', import_clauses(store, Path(a.args[0]).read_text(encoding='utf-8-sig').splitlines()))
 

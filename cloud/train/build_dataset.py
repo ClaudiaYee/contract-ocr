@@ -45,7 +45,7 @@ def body_lines(clause_text):
 
 
 def contract_record(text, facts, service):
-    names = [facts.get('partyA'), facts.get('partyB')]
+    names = [facts.get('partyA'), facts.get('partyB'), facts.get('company')]
     clauses = [{'category': c['category'], 'text': rag.desensitize(c['text'], names)} for c in rag.split_clauses(text)]
     sections = {}
     for c in clauses:
@@ -81,6 +81,26 @@ def build(records, val_ratio=0.1, seed=7):
     return [s for i, s in samples if i not in val_ids], [s for i, s in samples if i in val_ids]
 
 
+def write_dataset(out, train, val, append=False):
+    """写 train.jsonl / val.jsonl / 预览.txt，返回 train.jsonl 里的样本总数。"""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    mode = 'a' if append else 'w'
+    for name, rows in (('train.jsonl', train), ('val.jsonl', val)):
+        with (out / name).open(mode, encoding='utf-8') as f:
+            for row in rows:
+                f.write(json.dumps(row, ensure_ascii=False) + '\n')
+    with (out / '预览.txt').open(mode, encoding='utf-8') as f:
+        for row in train + val:
+            f.write('【问】\n' + row['messages'][1]['content'] + '\n\n【答】\n' + row['messages'][2]['content'] + '\n\n' + '=' * 40 + '\n\n')
+    total = sum(1 for _ in (out / 'train.jsonl').open(encoding='utf-8'))
+    print(f'完成：本次训练 {len(train)} 条、验证 {len(val)} 条；{out} 里共有训练样本 {total} 条')
+    if total < 50:
+        print('提示：样本少于 50 份，模型学到的写法有限；建议按服务类型多准备一些合同。')
+    print(f'请先检查 {out / "预览.txt"}，确认没有客户名称、人名、金额等残留，再运行 finetune_lora.py。')
+    return total
+
+
 def main():
     from server import analyze
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -105,18 +125,7 @@ def main():
         print(f'[{i}/{len(files)}] {len(records[-1]["sections"])} 个小节')  # 不打印文件名
     (out / 'progress.json').unlink(missing_ok=True)
     train, val = build(records)
-    for name, rows in (('train.jsonl', train), ('val.jsonl', val)):
-        with (out / name).open('a' if a.append else 'w', encoding='utf-8') as f:
-            for row in rows:
-                f.write(json.dumps(row, ensure_ascii=False) + '\n')
-    with (out / '预览.txt').open('a' if a.append else 'w', encoding='utf-8') as f:
-        for row in train + val:
-            f.write('【问】\n' + row['messages'][1]['content'] + '\n\n【答】\n' + row['messages'][2]['content'] + '\n\n' + '=' * 40 + '\n\n')
-    total = sum(1 for _ in (out / 'train.jsonl').open(encoding='utf-8'))
-    print(f'完成：本次训练 {len(train)} 条、验证 {len(val)} 条；{out} 里共有训练样本 {total} 条')
-    if total < 50:
-        print('提示：样本少于 50 份，模型学到的写法有限；建议按服务类型多准备一些合同。')
-    print(f'请先检查 {out / "预览.txt"}，确认没有客户名称、人名、金额等残留，再运行 finetune_lora.py。')
+    write_dataset(out, train, val, a.append)
 
 
 if __name__ == '__main__':
